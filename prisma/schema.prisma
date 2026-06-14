@@ -21,6 +21,7 @@ model User {
   otpExpiresAt   DateTime?
   createdAt      DateTime @default(now())
   onboardedAt    DateTime? // when the user finished onboarding; null = not onboarded
+  avatarUrl      String?
 
   resumes Resume[]
 
