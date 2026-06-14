@@ -1,6 +1,9 @@
 import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import { VariantService } from './variant.service';
 import { CreateVariantDto } from './dto/create-variant.dto';
+import { RevertVersionDto } from './dto/revert-version.dto';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { AuthenticatedUser } from '../auth/auth.types';
 
 @Controller('resumes/:resumeId/variants')
 export class VariantController {
@@ -23,5 +26,22 @@ export class VariantController {
   @Get(':variantId')
   findOne(@Param('variantId') variantId: string) {
     return this.variantService.findById(variantId);
+  }
+
+  // POST /api/resumes/:resumeId/variants/:variantId/revert
+  // Appends a new version reusing the target version's file (non-destructive).
+  @Post(':variantId/revert')
+  revert(
+    @Param('resumeId') resumeId: string,
+    @Param('variantId') variantId: string,
+    @Body() dto: RevertVersionDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.variantService.revertToVersion(
+      resumeId,
+      variantId,
+      dto.versionId,
+      user.id,
+    );
   }
 }

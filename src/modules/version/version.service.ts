@@ -31,6 +31,7 @@ export class VersionService {
           versionNumber: nextVersionNumber,
           fileUrl: dto.fileUrl,
           publicId: dto.publicId,
+          ...(dto.atsReport != null && { atsReport: dto.atsReport }),
         },
       });
     });
