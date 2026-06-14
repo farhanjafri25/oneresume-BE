@@ -13,7 +13,12 @@ import { LoginDto } from './dto/login.dto';
 import { CheckEmailDto } from './dto/check-email.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { ResendOtpDto } from './dto/resend-otp.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
+import { ChangeEmailRequestDto } from './dto/change-email-request.dto';
+import { ChangeEmailVerifyDto } from './dto/change-email-verify.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { JwtPayload } from './auth.types';
+import { UploadService } from '../upload/upload.service';
 import { Resend } from 'resend';
 
 const BCRYPT_ROUNDS = 12;
@@ -42,6 +47,25 @@ const getOtpEmailTemplate = (otp: string) => `
 </div>
 `;
 
+const getEmailChangeOtpTemplate = (otp: string) => `
+<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f9fafb; padding: 40px 20px; color: #111827;">
+  <div style="max-width: 500px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
+    <div style="padding: 32px; text-align: center;">
+      <h1 style="margin-top: 0; font-size: 24px; font-weight: 700; color: #111827;">Confirm your new email</h1>
+      <p style="font-size: 16px; color: #4b5563; line-height: 1.5; margin-bottom: 24px;">
+        Use the verification code below to confirm this as the new email address on your OneCV account.
+      </p>
+      <div style="background-color: #f3f4f6; padding: 16px 24px; border-radius: 6px; display: inline-block; letter-spacing: 4px; font-size: 28px; font-weight: 800; color: #4f46e5; margin-bottom: 24px;">
+        ${otp}
+      </div>
+      <p style="font-size: 14px; color: #6b7280; margin-bottom: 0;">
+        This code will expire in 15 minutes.<br/>If you didn't request this, you can safely ignore this email.
+      </p>
+    </div>
+  </div>
+</div>
+`;
+
 @Injectable()
 export class AuthService {
   private readonly googleClient: OAuth2Client;
@@ -51,6 +75,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly uploadService: UploadService,
   ) {
     this.googleClient = new OAuth2Client(this.config.get<string>('GOOGLE_CLIENT_ID'));
     const resendApiKey = this.config.get<string>('RESEND_API_KEY');
@@ -342,12 +367,16 @@ export class AuthService {
         email: true,
         createdAt: true,
         onboardedAt: true, // ISO string or null — FE uses this as the onboarding source of truth
+        password: true, // selected only to derive `hasPassword`; never returned to the client
         avatarUrl: true,
-        // password is intentionally excluded
       },
     });
     if (!user) throw new UnauthorizedException('User not found');
-    return user;
+
+    // Strip the hash and expose only whether a local password exists. `false`
+    // means a Google-only account (no password to change, email managed by Google).
+    const { password, ...rest } = user;
+    return { ...rest, hasPassword: password !== null };
   }
 
   // ─── Mark onboarding complete ─────────────────────────────────────────────────
@@ -364,6 +393,203 @@ export class AuthService {
     });
 
     return this.getMe(userId);
+  }
+
+  // ─── Update profile (username & display name) ────────────────────────────────
+
+  /**
+   * Updates the authenticated user's username and display name. Email is never
+   * touched here — that goes through the OTP flow below. Username uniqueness is
+   * enforced; an empty name is stored as null. Returns the updated user (getMe shape).
+   */
+  async updateProfile(userId: string, dto: UpdateProfileDto) {
+    const existing = await this.prisma.user.findUnique({
+      where: { username: dto.username },
+      select: { id: true },
+    });
+    if (existing && existing.id !== userId) {
+      throw new ConflictException('Username already taken');
+    }
+
+    const data: { username: string; name?: string | null } = {
+      username: dto.username,
+    };
+
+    if (Object.prototype.hasOwnProperty.call(dto, 'name')) {
+      data.name = dto.name?.trim() ? dto.name.trim() : null;
+    }
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data,
+    });
+
+    return this.getMe(userId);
+  }
+
+  // ─── Change email (OTP flow) ─────────────────────────────────────────────────
+
+  /**
+   * Starts an email change: validates the new address, emails an OTP to it, and
+   * stashes the pending email + hashed OTP. The live email is NOT changed yet.
+   */
+  async changeEmailRequest(userId: string, dto: ChangeEmailRequestDto) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException('User not found');
+
+    // Google-only accounts: login keys on email and there is no password, so
+    // decoupling the email would lock the user out. Email is immutable for them.
+    if (!user.password) {
+      throw new BadRequestException('Email is managed by Google');
+    }
+
+    if (dto.newEmail === user.email) {
+      throw new BadRequestException('This is already your email');
+    }
+
+    const taken = await this.prisma.user.findUnique({
+      where: { email: dto.newEmail },
+      select: { id: true },
+    });
+    if (taken) {
+      throw new ConflictException('Email already in use');
+    }
+
+    const rawOtp = Math.floor(100000 + Math.random() * 900000).toString();
+    const hashedOtp = await bcrypt.hash(rawOtp, BCRYPT_ROUNDS);
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 mins
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        pendingEmail: dto.newEmail,
+        pendingEmailOtp: hashedOtp,
+        pendingEmailOtpExpiresAt: expiresAt,
+      },
+    });
+
+    try {
+      await this.resend.emails.send({
+        from: 'OneCV <hello@no-reply.onecv.co>',
+        to: dto.newEmail,
+        subject: 'Confirm your new OneCV email',
+        html: getEmailChangeOtpTemplate(rawOtp),
+      });
+    } catch (error) {
+      console.error('Failed to send email-change verification email', error);
+    }
+
+    return { requiresOtp: true };
+  }
+
+  /**
+   * Confirms an email change: validates the OTP against the stored pending email,
+   * then swaps the live email and clears the pending fields. Returns getMe shape.
+   */
+  async changeEmailVerify(userId: string, dto: ChangeEmailVerifyDto) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException('User not found');
+
+    if (
+      !user.pendingEmail ||
+      !user.pendingEmailOtp ||
+      !user.pendingEmailOtpExpiresAt ||
+      user.pendingEmail !== dto.newEmail
+    ) {
+      throw new BadRequestException('No pending email change for this address');
+    }
+
+    if (user.pendingEmailOtpExpiresAt < new Date()) {
+      throw new BadRequestException('Verification code has expired. Please try again.');
+    }
+
+    const isValid = await bcrypt.compare(dto.code, user.pendingEmailOtp);
+    if (!isValid) {
+      throw new BadRequestException('Invalid verification code');
+    }
+
+    // Guard against the address being claimed between request and verify.
+    const taken = await this.prisma.user.findUnique({
+      where: { email: dto.newEmail },
+      select: { id: true },
+    });
+    if (taken && taken.id !== userId) {
+      throw new ConflictException('Email already in use');
+    }
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        email: dto.newEmail,
+        pendingEmail: null,
+        pendingEmailOtp: null,
+        pendingEmailOtpExpiresAt: null,
+      },
+    });
+
+    return this.getMe(userId);
+  }
+
+  // ─── Change password ─────────────────────────────────────────────────────────
+
+  async changePassword(userId: string, dto: ChangePasswordDto) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException('User not found');
+
+    if (!user.password) {
+      throw new BadRequestException(
+        'Your account has no password. It is managed by Google.',
+      );
+    }
+
+    const matches = await bcrypt.compare(dto.currentPassword, user.password);
+    if (!matches) {
+      throw new UnauthorizedException('Current password is incorrect');
+    }
+
+    const hashedPassword = await bcrypt.hash(dto.newPassword, BCRYPT_ROUNDS);
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { password: hashedPassword },
+    });
+
+    return { success: true };
+  }
+
+  // ─── Delete account ──────────────────────────────────────────────────────────
+
+  /**
+   * Hard-deletes the user and all owned data. Resumes → variants → versions →
+   * view logs cascade via the DB; uploaded files are removed from storage first
+   * (collected before the row disappears). Idempotent: a missing user resolves OK.
+   */
+  async deleteAccount(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        resumes: { include: { variants: { include: { versions: true } } } },
+      },
+    });
+
+    // Already gone — treat as success so a retried call is a no-op.
+    if (!user) return { success: true };
+
+    const fileKeys = user.resumes.flatMap((resume) =>
+      resume.variants.flatMap((variant) =>
+        variant.versions.map((version) => version.publicId),
+      ),
+    );
+
+    if (fileKeys.length > 0) {
+      // Best-effort: deleteFiles swallows its own errors so a storage hiccup
+      // never blocks the account deletion.
+      await this.uploadService.deleteFiles(fileKeys);
+    }
+
+    // Cascades to resumes, variants, versions and view logs (onDelete: Cascade).
+    await this.prisma.user.delete({ where: { id: userId } });
+
+    return { success: true };
   }
 
   // ─── Helpers ─────────────────────────────────────────────────────────────────

@@ -23,6 +23,13 @@ model User {
   onboardedAt    DateTime? // when the user finished onboarding; null = not onboarded
   avatarUrl      String?
 
+  // Pending email change — set by /auth/email/change-request, cleared on verify/cancel.
+  // The OTP is sent to (and bound to) pendingEmail so the code proves ownership of the
+  // new address; the live `email` is only swapped once the code is verified.
+  pendingEmail             String?
+  pendingEmailOtp          String?  // hashed
+  pendingEmailOtpExpiresAt DateTime?
+
   resumes Resume[]
 
   @@map("users")

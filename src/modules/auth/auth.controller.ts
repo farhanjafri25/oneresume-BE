@@ -1,4 +1,13 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Patch,
+  Post,
+} from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { SignupDto } from './dto/signup.dto';
 import { LoginDto } from './dto/login.dto';
@@ -6,6 +15,10 @@ import { CheckEmailDto } from './dto/check-email.dto';
 import { GoogleLoginDto } from './dto/google-login.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { ResendOtpDto } from './dto/resend-otp.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
+import { ChangeEmailRequestDto } from './dto/change-email-request.dto';
+import { ChangeEmailVerifyDto } from './dto/change-email-verify.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { Public } from './decorators/public.decorator';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { AuthenticatedUser } from './auth.types';
@@ -109,5 +122,71 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   markOnboarded(@CurrentUser() user: AuthenticatedUser) {
     return this.authService.markOnboarded(user.id);
+  }
+
+  /**
+   * PATCH /api/auth/profile
+   * Protected — updates username & display name (not email).
+   * Returns the updated user (same shape as GET /auth/me). 409 on username clash.
+   */
+  @Patch('profile')
+  updateProfile(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateProfileDto,
+  ) {
+    return this.authService.updateProfile(user.id, dto);
+  }
+
+  /**
+   * POST /api/auth/email/change-request
+   * Protected — starts an email change by emailing an OTP to the new address.
+   * Does not change the stored email. Returns { requiresOtp: true }.
+   */
+  @Post('email/change-request')
+  @HttpCode(HttpStatus.OK)
+  changeEmailRequest(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ChangeEmailRequestDto,
+  ) {
+    return this.authService.changeEmailRequest(user.id, dto);
+  }
+
+  /**
+   * POST /api/auth/email/change-verify
+   * Protected — confirms the email change with the OTP sent to the new address.
+   * Returns the updated user (same shape as GET /auth/me).
+   */
+  @Post('email/change-verify')
+  @HttpCode(HttpStatus.OK)
+  changeEmailVerify(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ChangeEmailVerifyDto,
+  ) {
+    return this.authService.changeEmailVerify(user.id, dto);
+  }
+
+  /**
+   * POST /api/auth/password/change
+   * Protected — verifies the current password and sets a new one.
+   * Returns { success: true }.
+   */
+  @Post('password/change')
+  @HttpCode(HttpStatus.OK)
+  changePassword(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ChangePasswordDto,
+  ) {
+    return this.authService.changePassword(user.id, dto);
+  }
+
+  /**
+   * DELETE /api/auth/account
+   * Protected — hard-deletes the user and all owned data. Idempotent.
+   * Returns { success: true }.
+   */
+  @Delete('account')
+  @HttpCode(HttpStatus.OK)
+  deleteAccount(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.deleteAccount(user.id);
   }
 }
