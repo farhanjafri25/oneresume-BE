@@ -23,6 +23,11 @@ import { Resend } from 'resend';
 
 const BCRYPT_ROUNDS = 12;
 
+const getRandomAvatar = () => {
+  const randomIndex = Math.floor(Math.random() * 12) + 1;
+  return `/avatars/avatar-${randomIndex}.svg`;
+};
+
 const getOtpEmailTemplate = (otp: string) => `
 <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f9fafb; padding: 40px 20px; color: #111827;">
   <div style="max-width: 500px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
@@ -120,6 +125,7 @@ export class AuthService {
             name: name ?? null, // full display name from Google profile
             password: null, // Null is allowed now
             isVerified: true, // Google accounts are implicitly verified
+            avatarUrl: getRandomAvatar(),
           },
         });
       } else if (name && name !== user.name) {
@@ -229,6 +235,7 @@ export class AuthService {
         isVerified: false,
         otpCode: hashedOtp,
         otpExpiresAt: expiresAt,
+        avatarUrl: getRandomAvatar(),
       },
     });
 
@@ -361,6 +368,7 @@ export class AuthService {
         createdAt: true,
         onboardedAt: true, // ISO string or null — FE uses this as the onboarding source of truth
         password: true, // selected only to derive `hasPassword`; never returned to the client
+        avatarUrl: true,
       },
     });
     if (!user) throw new UnauthorizedException('User not found');
@@ -592,6 +600,7 @@ export class AuthService {
     name?: string | null;
     email: string;
     onboardedAt?: Date | null;
+    avatarUrl?: string | null;
   }) {
     const payload: JwtPayload = {
       sub: user.id,
@@ -609,6 +618,7 @@ export class AuthService {
         name: user.name ?? null,
         email: user.email,
         onboardedAt: user.onboardedAt ?? null,
+        avatarUrl: user.avatarUrl ?? null,
       },
     };
   }

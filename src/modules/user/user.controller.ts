@@ -1,8 +1,9 @@
-import { Controller, Get, Param } from '@nestjs/common';
+import { Controller, Get, Param, Patch, Body } from '@nestjs/common';
 import { UserService } from './user.service';
 import { Public } from '../auth/decorators/public.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../auth/auth.types';
+import { UpdateProfileDto } from './dto/update-profile.dto';
 
 @Controller('users')
 export class UserController {
@@ -25,5 +26,17 @@ export class UserController {
   @Get('resumes')
   getMyResumes(@CurrentUser() user: AuthenticatedUser) {
     return this.userService.findResumesByUserId(user.id);
+  }
+
+  /**
+   * PATCH /api/users/profile
+   * Protected — updates profile fields (like avatarUrl) for the logged-in user
+   */
+  @Patch('profile')
+  updateProfile(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateProfileDto,
+  ) {
+    return this.userService.updateProfile(user.id, dto);
   }
 }

@@ -21,6 +21,7 @@ model User {
   otpExpiresAt   DateTime?
   createdAt      DateTime @default(now())
   onboardedAt    DateTime? // when the user finished onboarding; null = not onboarded
+  avatarUrl      String?
 
   // Pending email change — set by /auth/email/change-request, cleared on verify/cancel.
   // The OTP is sent to (and bound to) pendingEmail so the code proves ownership of the
