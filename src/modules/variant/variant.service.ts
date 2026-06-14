@@ -31,13 +31,17 @@ export class VariantService {
   }
 
   async findByResumeId(resumeId: string) {
-    return this.prisma.variant.findMany({
+    const variants = await this.prisma.variant.findMany({
       where: { resumeId },
       include: {
         versions: { orderBy: { versionNumber: 'desc' } },
       },
       orderBy: { slug: 'asc' },
     });
+    return variants.map((variant) => ({
+      ...variant,
+      versions: variant.versions.map(withVersionLabel),
+    }));
   }
 
   async findById(id: string) {
@@ -46,6 +50,14 @@ export class VariantService {
       include: { versions: { orderBy: { versionNumber: 'desc' } } },
     });
     if (!variant) throw new NotFoundException('Variant not found');
-    return variant;
+    return {
+      ...variant,
+      versions: variant.versions.map(withVersionLabel),
+    };
   }
+}
+
+/** Adds a string `versionLabel` (e.g. "v3") derived from the numeric versionNumber. */
+function withVersionLabel<T extends { versionNumber: number }>(version: T) {
+  return { ...version, versionLabel: `v${version.versionNumber}` };
 }
