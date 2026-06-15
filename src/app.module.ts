@@ -11,6 +11,7 @@ import { VersionModule } from './modules/version/version.module';
 import { UploadModule } from './modules/upload/upload.module';
 import { PublicModule } from './modules/public/public.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
+import { PingModule } from './modules/ping/ping.module';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { AnalyticsModule } from './modules/analytics/analytics.module';
     UploadModule,
     PublicModule,
     AnalyticsModule,
+    PingModule
   ],
   providers: [
     {
