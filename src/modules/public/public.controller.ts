@@ -1,4 +1,5 @@
 import { Controller, Get, Param, Query, Req, Res } from '@nestjs/common';
+import axios from 'axios';
 import { Request, Response } from 'express';
 import { PublicService } from './public.service';
 import { Public } from '../auth/decorators/public.decorator';
@@ -31,8 +32,20 @@ export class PublicController {
   ) {
     const meta = this.extractRequestMeta(req, forParam);
     const resolved = await this.publicService.trackDownload(username, filename, undefined, meta);
-    // Redirect the browser to the actual file URL to initiate the download
-    return res.redirect(302, resolved.fileUrl);
+    
+    try {
+      const response = await axios({
+        method: 'get',
+        url: resolved.fileUrl,
+        responseType: 'stream',
+      });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}.pdf"`);
+      return response.data.pipe(res);
+    } catch (error) {
+      console.error('Failed to proxy PDF download:', error);
+      return res.redirect(302, resolved.fileUrl);
+    }
   }
 
   // GET /api/:username/:filename/:version/download
@@ -47,7 +60,20 @@ export class PublicController {
   ) {
     const meta = this.extractRequestMeta(req, forParam);
     const resolved = await this.publicService.trackDownload(username, filename, version, meta);
-    return res.redirect(302, resolved.fileUrl);
+
+    try {
+      const response = await axios({
+        method: 'get',
+        url: resolved.fileUrl,
+        responseType: 'stream',
+      });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}-${version}.pdf"`);
+      return response.data.pipe(res);
+    } catch (error) {
+      console.error('Failed to proxy PDF download version:', error);
+      return res.redirect(302, resolved.fileUrl);
+    }
   }
 
   // GET /api/:username/:filename/:version  → specific version (e.g. v1)
