@@ -27,7 +27,9 @@
         .header { margin-bottom: 25px; }
         .subtitle { font-size: 16px; color: #666666; margin-top: 5px; font-weight: 400; }
         .contact-info { font-size: 12px; color: #555555; margin-top: 8px; }
-        .contact-item { display: inline-block; margin-right: 15px; }
+        .contact-item { display: inline-block; }
+        .separator { display: inline-block; margin: 0 8px; color: #555555; }
+        .contact-info .separator:first-child { display: none; }
         
         .section-block { margin-bottom: 15px; page-break-inside: avoid; }
         .entry-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
@@ -47,10 +49,10 @@
         <h1>{{name}}</h1>
         <div class="subtitle">{{title}}</div>
         <div class="contact-info">
-            <span class="contact-item">📧 {{email}}</span>
-            <span class="contact-item">📱 {{phone}}</span>
-            <span class="contact-item">📍 {{location}}</span>
-            <span class="contact-item">🔗 {{linkedin}}</span>
+            {{#if email}}<span class="separator">|</span><span class="contact-item">{{email}}</span>{{/if}}
+            {{#if phone}}<span class="separator">|</span><span class="contact-item">{{phone}}</span>{{/if}}
+            {{#if location}}<span class="separator">|</span><span class="contact-item">{{location}}</span>{{/if}}
+            {{#if linkedin}}<span class="separator">|</span><span class="contact-item">{{linkedin}}</span>{{/if}}
         </div>
     </div>
 
