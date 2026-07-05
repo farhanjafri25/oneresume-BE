@@ -45,6 +45,14 @@ export class ResumeController {
     return this.resumeService.getAnalytics(id, user.id);
   }
 
+  @Get(':id/content')
+  getContent(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.resumeService.getResumeContent(id, user.id);
+  }
+
   @Post(':id/review')
   review(
     @Param('id') id: string,

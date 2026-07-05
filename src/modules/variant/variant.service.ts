@@ -105,6 +105,8 @@ export class VariantService {
       fileUrl: target.fileUrl,
       publicId: target.publicId,
       atsReport: target.atsReport,
+      content: target.content,
+      themeId: target.themeId,
     });
 
     return withVersionLabel(created);
