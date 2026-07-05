@@ -4,6 +4,7 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
 import { UTApi, UTFile } from 'uploadthing/server';
 import { VersionService } from '../version/version.service';
 
@@ -94,6 +95,7 @@ export class UploadService {
     userId: string,
     resumeId: string,
     variantId: string,
+    meta?: { content?: Prisma.InputJsonValue; themeId?: string },
   ): Promise<UploadResult> {
     const latest = await this.versionService.peekLatestVersionNumber(variantId);
     const nextVersion = latest !== null ? latest + 1 : 1;
@@ -120,11 +122,14 @@ export class UploadService {
 
     const { url, key } = response.data;
 
-    // Create DB Version entry
+    // Create DB Version entry, persisting the structured content + theme it was
+    // rendered from so it can be read back by GET /resumes/:id/content.
     const version = await this.versionService.create({
       variantId,
       fileUrl: url,
       publicId: key,
+      content: meta?.content,
+      themeId: meta?.themeId,
     });
 
     return {

@@ -32,6 +32,8 @@ export class VersionService {
           fileUrl: dto.fileUrl,
           publicId: dto.publicId,
           ...(dto.atsReport != null && { atsReport: dto.atsReport }),
+          ...(dto.content != null && { content: dto.content }),
+          ...(dto.themeId != null && { themeId: dto.themeId }),
         },
       });
     });

@@ -4,6 +4,7 @@ import {
   ConflictException,
   BadRequestException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   buildTimeline,
@@ -243,6 +244,60 @@ export class ResumeService {
     return scanResult;
   }
 
+  /**
+   * Returns the resume's current editable content (structured TailoredData) plus the
+   * theme it was rendered with, for prefilling the resume editor.
+   *
+   * "Current content" is resolved from the version data itself, NOT from the literal
+   * `default` variant: under the current save flows both the AI builder and the editor
+   * write structured content to custom-named variants, while the `default` variant holds
+   * the raw uploaded PDF (no structured content). So we pick the latest content-bearing
+   * version, preferring the default variant if it ever carries content (future-proofing).
+   *
+   * Throws 404 when the resume has no structured content at all (e.g. a raw PDF upload
+   * that was never built/tailored, or versions created before this field existed).
+   */
+  async getResumeContent(resumeId: string, userId: string) {
+    const resume = await this.prisma.resume.findFirst({
+      where: { id: resumeId, userId },
+      include: {
+        variants: {
+          include: { versions: { orderBy: { versionNumber: 'desc' } } },
+        },
+      },
+    });
+    if (!resume) throw new NotFoundException('Resume not found');
+
+    // Latest content-bearing version per variant (versions are already newest-first).
+    const candidates: {
+      isDefault: boolean;
+      createdAt: Date;
+      content: Prisma.JsonValue;
+      themeId: string | null;
+    }[] = [];
+    for (const variant of resume.variants) {
+      const version = variant.versions.find((v) => v.content != null);
+      if (!version) continue;
+      candidates.push({
+        isDefault: variant.isDefault,
+        createdAt: version.createdAt,
+        content: version.content as Prisma.JsonValue,
+        themeId: version.themeId,
+      });
+    }
+
+    if (candidates.length === 0) {
+      throw new NotFoundException('This resume has no editable content yet.');
+    }
+
+    // Prefer the default variant's content; otherwise the most recently saved across any variant.
+    const chosen =
+      candidates.find((c) => c.isDefault) ??
+      candidates.reduce((a, b) => (b.createdAt > a.createdAt ? b : a));
+
+    return { content: chosen.content, themeId: chosen.themeId ?? null };
+  }
+
   async tailorResume(resumeId: string, jd: string, userId: string) {
     const resume = await this.prisma.resume.findFirst({
       where: { id: resumeId, userId },
@@ -294,6 +349,7 @@ export class ResumeService {
       userId,
       resumeId,
       variant.id,
+      { content: dto.tailoredData, themeId: dto.themeId },
     );
 
     return {
