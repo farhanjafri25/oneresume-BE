@@ -3,7 +3,7 @@ import * as handlebars from 'handlebars';
 import * as puppeteer from 'puppeteer-core';
 import chromium from '@sparticuz/chromium';
 import * as fs from 'fs';
-import * as path from 'path';
+import { RESUME_HTML_TEMPLATE, THEMES_CSS } from '../../constants/resume-templates';
 
 /**
  * True when running on a serverless platform (Vercel / AWS Lambda) where
@@ -20,39 +20,11 @@ const LOCAL_CHROME_CANDIDATES = [
   '/usr/bin/chromium',
 ].filter(Boolean) as string[];
 
-/**
- * Resolves a file inside src/constants. Vercel runs the function from the
- * project root (process.cwd() === /var/task), and locally the compiled file
- * lives under dist/, so we try both locations.
- */
-function resolveConstantPath(fileName: string): string {
-  const candidates = [
-    path.join(process.cwd(), 'src', 'constants', fileName),
-    path.join(__dirname, '..', '..', '..', '..', 'src', 'constants', fileName),
-  ];
-  return candidates.find((p) => fs.existsSync(p)) ?? candidates[0];
-}
-
 @Injectable()
 export class PdfGeneratorService {
-  private readonly htmlTemplatePath: string;
-  private readonly themesCssPath: string;
-
-  constructor() {
-    this.htmlTemplatePath = resolveConstantPath('resume.html');
-    this.themesCssPath = resolveConstantPath('themes.css');
-  }
-
   compileHtml(themeId: string, tailoredData: any): string {
-    if (!fs.existsSync(this.htmlTemplatePath)) {
-      throw new InternalServerErrorException(`HTML Template file not found at: ${this.htmlTemplatePath}`);
-    }
-    if (!fs.existsSync(this.themesCssPath)) {
-      throw new InternalServerErrorException(`Themes CSS file not found at: ${this.themesCssPath}`);
-    }
-
-    const htmlTemplate = fs.readFileSync(this.htmlTemplatePath, 'utf8');
-    const themesCss = fs.readFileSync(this.themesCssPath, 'utf8');
+    const htmlTemplate = RESUME_HTML_TEMPLATE;
+    const themesCss = THEMES_CSS;
 
     const themeStyles = this.extractThemeStyles(themesCss, themeId);
     const templateWithStyles = htmlTemplate.replace('{{theme_styles}}', themeStyles);
@@ -159,11 +131,7 @@ export class PdfGeneratorService {
    * Helper to retrieve list of themes metadata parsed directly from themes.css
    */
   getAvailableThemes(): Array<{ id: string; name: string; description: string; vibe: string }> {
-    if (!fs.existsSync(this.themesCssPath)) {
-      return [];
-    }
-
-    const cssContent = fs.readFileSync(this.themesCssPath, 'utf8');
+    const cssContent = THEMES_CSS;
     const delimiter = /\/\*\s*-+\r?\n\s*THEME\s+(\d+):/i;
     const parts = cssContent.split(delimiter);
     const themesList = [];
