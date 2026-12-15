@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "src/main.ts": {
+      "includeFiles": "src/constants/**",
+      "maxDuration": 300,
+      "memory": 2048
+    }
+  }
+}

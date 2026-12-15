@@ -1,8 +1,37 @@
 import { Injectable, BadRequestException, InternalServerErrorException } from '@nestjs/common';
 import * as handlebars from 'handlebars';
-import * as puppeteer from 'puppeteer';
+import * as puppeteer from 'puppeteer-core';
+import chromium from '@sparticuz/chromium';
 import * as fs from 'fs';
 import * as path from 'path';
+
+/**
+ * True when running on a serverless platform (Vercel / AWS Lambda) where
+ * Chromium must come from @sparticuz/chromium instead of a local install.
+ */
+const IS_SERVERLESS = !!process.env.VERCEL || !!process.env.AWS_LAMBDA_FUNCTION_NAME;
+
+/** Common local Chrome locations, used only when not running serverless. */
+const LOCAL_CHROME_CANDIDATES = [
+  process.env.PUPPETEER_EXECUTABLE_PATH,
+  process.env.CHROME_PATH,
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+].filter(Boolean) as string[];
+
+/**
+ * Resolves a file inside src/constants. Vercel runs the function from the
+ * project root (process.cwd() === /var/task), and locally the compiled file
+ * lives under dist/, so we try both locations.
+ */
+function resolveConstantPath(fileName: string): string {
+  const candidates = [
+    path.join(process.cwd(), 'src', 'constants', fileName),
+    path.join(__dirname, '..', '..', '..', '..', 'src', 'constants', fileName),
+  ];
+  return candidates.find((p) => fs.existsSync(p)) ?? candidates[0];
+}
 
 @Injectable()
 export class PdfGeneratorService {
@@ -10,8 +39,8 @@ export class PdfGeneratorService {
   private readonly themesCssPath: string;
 
   constructor() {
-    this.htmlTemplatePath = path.join(__dirname, '..', '..', '..', '..', 'src', 'constants', 'resume.html');
-    this.themesCssPath = path.join(__dirname, '..', '..', '..', '..', 'src', 'constants', 'themes.css');
+    this.htmlTemplatePath = resolveConstantPath('resume.html');
+    this.themesCssPath = resolveConstantPath('themes.css');
   }
 
   compileHtml(themeId: string, tailoredData: any): string {
@@ -33,25 +62,44 @@ export class PdfGeneratorService {
   }
 
   /**
+   * Launches Chromium and returns a browser instance.
+   * - Vercel/Lambda: uses the bundled serverless Chromium (@sparticuz/chromium).
+   * - Local dev: uses a locally installed Chrome (set PUPPETEER_EXECUTABLE_PATH or CHROME_PATH to override).
+   */
+  private async launchBrowser(): Promise<puppeteer.Browser> {
+    if (IS_SERVERLESS) {
+      return puppeteer.launch({
+        args: chromium.args,
+        executablePath: await chromium.executablePath(),
+        headless: 'shell',
+      });
+    }
+
+    const executablePath = LOCAL_CHROME_CANDIDATES.find((p) => fs.existsSync(p));
+    if (!executablePath) {
+      throw new InternalServerErrorException(
+        'No local Chrome found. Install Google Chrome or set PUPPETEER_EXECUTABLE_PATH.',
+      );
+    }
+    return puppeteer.launch({
+      executablePath,
+      headless: true,
+      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+    });
+  }
+
+  /**
    * Compiles the HTML template and selected CSS theme with Handlebars,
-   * then launches a headless Puppeteer browser to print the page to a PDF Buffer.
+   * then launches headless Chromium to print the page to a PDF Buffer.
    */
   async generateResumePdf(themeId: string, tailoredData: any): Promise<Buffer> {
     const compiledHtml = this.compileHtml(themeId, tailoredData);
 
-    // 5. Render HTML to high-fidelity PDF with headless Puppeteer
     let browser: puppeteer.Browser;
     try {
-      browser = await puppeteer.launch({
-        headless: true,
-        args: [
-          '--no-sandbox',
-          '--disable-setuid-sandbox',
-          '--disable-dev-shm-usage',
-          '--disable-gpu',
-        ],
-      });
+      browser = await this.launchBrowser();
     } catch (launchError: any) {
+      if (launchError instanceof InternalServerErrorException) throw launchError;
       throw new InternalServerErrorException(`Puppeteer failed to launch: ${launchError?.message || launchError}`);
     }
 
@@ -59,7 +107,6 @@ export class PdfGeneratorService {
       const page = await browser.newPage();
       await page.setContent(compiledHtml, { waitUntil: 'load' });
 
-      // Print page to high-quality A4 PDF with exact backgrounds
       const pdfBuffer = await page.pdf({
         format: 'A4',
         printBackground: true,
@@ -71,13 +118,11 @@ export class PdfGeneratorService {
         },
       });
 
-      await browser.close();
       return Buffer.from(pdfBuffer);
     } catch (renderError: any) {
-      if (browser) {
-        await browser.close();
-      }
       throw new InternalServerErrorException(`Puppeteer PDF rendering failed: ${renderError?.message || renderError}`);
+    } finally {
+      await browser.close().catch(() => undefined);
     }
   }
 
@@ -133,7 +178,7 @@ export class PdfGeneratorService {
       // Parse metadata lines
       const lines = commentText.split('\n');
       const name = lines[0] ? lines[0].replace(/^-+/, '').trim() : `Theme ${themeNum}`;
-      
+
       let description = '';
       let vibe = '';
 
