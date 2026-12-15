@@ -1,9 +1,22 @@
 import { Injectable, BadRequestException, InternalServerErrorException } from '@nestjs/common';
 import * as handlebars from 'handlebars';
 import * as puppeteer from 'puppeteer-core';
-import chromium from '@sparticuz/chromium';
+import { pathToFileURL } from 'url';
 import * as fs from 'fs';
 import { RESUME_HTML_TEMPLATE, THEMES_CSS } from '../../constants/resume-templates';
+
+/**
+ * @sparticuz/chromium is ESM-only, and Vercel's Node runtime cannot require() ESM.
+ * Load it with a real dynamic import(). The Function wrapper stops TypeScript
+ * from compiling import() into require() under module: commonjs.
+ */
+const dynamicImport = new Function('specifier', 'return import(specifier)') as (specifier: string) => Promise<any>;
+
+async function loadServerlessChromium(): Promise<any> {
+  const entry = require.resolve('@sparticuz/chromium');
+  const mod = await dynamicImport(pathToFileURL(entry).href);
+  return mod.default ?? mod;
+}
 
 /**
  * True when running on a serverless platform (Vercel / AWS Lambda) where
@@ -40,6 +53,7 @@ export class PdfGeneratorService {
    */
   private async launchBrowser(): Promise<puppeteer.Browser> {
     if (IS_SERVERLESS) {
+      const chromium = await loadServerlessChromium();
       return puppeteer.launch({
         args: chromium.args,
         executablePath: await chromium.executablePath(),
